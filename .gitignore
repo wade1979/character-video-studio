@@ -1,0 +1,14 @@
+# macOS
+.DS_Store
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Runtime artifacts
+.run/
+data/
+
+# Logs
+*.log
