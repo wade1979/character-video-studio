@@ -8,6 +8,16 @@ function toQuery(params) {
   return s.toString();
 }
 
+async function fetchWithTimeout(url, options = {}, timeoutMs = 45000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 const api = {
   async createJob(payload) {
     const r = await fetch("/api/jobs", {
@@ -77,14 +87,22 @@ const api = {
     return r.json();
   },
   async inferCharacter(briefDescription, currentForm) {
-    const r = await fetch("/api/infer-character", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        brief_description: briefDescription,
-        current_form: currentForm,
-      }),
-    });
+    let r;
+    try {
+      r = await fetchWithTimeout("/api/infer-character", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          brief_description: briefDescription,
+          current_form: currentForm,
+        }),
+      }, 65000);
+    } catch (err) {
+      if (err && err.name === "AbortError") {
+        throw new Error("智能补全请求超时（65秒）。请检查 OpenRouter key、网络，或稍后重试。");
+      }
+      throw err;
+    }
     if (!r.ok) throw new Error(await r.text());
     return r.json();
   },
@@ -172,6 +190,8 @@ function App() {
   const [openRouterKeyInput, setOpenRouterKeyInput] = useState("");
   const [openRouterConfigured, setOpenRouterConfigured] = useState(false);
   const [briefDescription, setBriefDescription] = useState("");
+  const [inferBusy, setInferBusy] = useState(false);
+  const [inferStatus, setInferStatus] = useState("");
   const [selectedClipId, setSelectedClipId] = useState(null);
 
   async function refreshJobs(page = jobsPage) {
@@ -330,20 +350,23 @@ function App() {
       alert("请先填写“角色简述（用于智能补全）”。");
       return;
     }
-    setBusy(true);
+    setInferBusy(true);
+    setInferStatus("正在调用 OpenRouter 进行智能补全...");
     try {
       const result = await api.inferCharacter(briefDescription.trim(), form);
       const inferred = result?.inferred_fields || {};
       if (!Object.keys(inferred).length) {
-        alert("模型未给出可用补全（可能当前字段已较完整）。");
+        setInferStatus("模型返回成功，但没有可补全字段（当前信息可能已较完整）。");
       } else {
         setForm((prev) => ({ ...prev, ...inferred }));
-        alert(`已补全字段：${Object.keys(inferred).join(", ")}`);
+        setInferStatus("补全完成：" + Object.keys(inferred).join(", "));
       }
     } catch (err) {
-      alert(String(err));
+      const msg = String(err);
+      setInferStatus("智能补全失败：" + msg);
+      alert(msg);
     } finally {
-      setBusy(false);
+      setInferBusy(false);
     }
   }
 
@@ -440,7 +463,8 @@ function App() {
               角色简述（用于智能补全）
               <textarea value={briefDescription} onChange={(e) => setBriefDescription(e.target.value)} placeholder="例：an asian girl called Jenny, sweet smile, long black hair..." />
             </label>
-            <button type="button" className="secondary" onClick={inferFromBrief} disabled={busy}>智能补全（OpenRouter）</button>
+            <button type="button" className="secondary" onClick={inferFromBrief} disabled={busy || inferBusy}>{inferBusy ? "智能补全中..." : "智能补全（OpenRouter）"}</button>
+            {inferStatus && <p className="muted" style={{ marginTop: 8 }}>{inferStatus}</p>}
             <div className="row">
               <label>服装<input value={form.clothing} onChange={(e) => setForm({ ...form, clothing: e.target.value })} /></label>
               <label>画幅

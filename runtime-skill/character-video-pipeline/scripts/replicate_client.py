@@ -6,7 +6,7 @@ Uses Replicate's HTTP API directly (no pip dependencies).
 Set REPLICATE_API_TOKEN environment variable before use.
 
 Image model: google/nano-banana
-Video model: bytedance/seedance-1-pro-fast
+Video model: kwaivgi/kling-v2.6
 
 Both are configurable — swap models by changing the constants below.
 """
@@ -45,7 +45,7 @@ def _format_http_error(e):
 # Model configuration — change these to swap models
 # ---------------------------------------------------------------------------
 IMAGE_MODEL = os.environ.get("REPLICATE_IMAGE_MODEL", "google/nano-banana")
-VIDEO_MODEL = os.environ.get("REPLICATE_VIDEO_MODEL", "bytedance/seedance-1-pro-fast")
+VIDEO_MODEL = os.environ.get("REPLICATE_VIDEO_MODEL", "kwaivgi/kling-v2.6")
 
 # ---------------------------------------------------------------------------
 # Auth
@@ -225,7 +225,7 @@ def generate_image(
 
 
 # ---------------------------------------------------------------------------
-# Video generation (bytedance/seedance-1-pro-fast)
+# Video generation (kwaivgi/kling-v2.6)
 # ---------------------------------------------------------------------------
 def generate_video(
     prompt,

@@ -9,6 +9,8 @@ import threading
 import uuid
 import shutil
 import re
+import socket
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeout
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -106,6 +108,10 @@ runtime_lock = threading.Lock()
 OPENROUTER_API_BASE = "https://openrouter.ai/api/v1/chat/completions"
 OPENROUTER_MODEL = "qwen/qwen3.5-35b-a3b"
 INFER_ALLOWED_ART_STYLES = {"Photorealistic", "Anime semi-realistic", "Cinematic"}
+INFER_EXECUTOR = ThreadPoolExecutor(max_workers=4)
+INFER_HARD_TIMEOUT_SECONDS = 55
+INFER_OPENROUTER_TIMEOUT_SECONDS = 45
+INFER_MAX_TOKENS = 280
 
 
 def db() -> sqlite3.Connection:
@@ -379,6 +385,8 @@ def infer_character_with_openrouter(brief_description: str, current_form: Dict[s
     payload = {
         "model": OPENROUTER_MODEL,
         "temperature": 0.2,
+        "max_tokens": INFER_MAX_TOKENS,
+        "stream": False,
         "messages": [{"role": "user", "content": prompt}],
         "response_format": {"type": "json_object"},
     }
@@ -388,12 +396,20 @@ def infer_character_with_openrouter(brief_description: str, current_form: Dict[s
         headers={
             "Authorization": f"Bearer {api_key}",
             "Content-Type": "application/json",
+            "HTTP-Referer": "http://127.0.0.1:8099",
+            "X-Title": "Character Video Studio Local",
         },
         method="POST",
     )
+    print(
+        f"[infer] openrouter-request model={OPENROUTER_MODEL} timeout={INFER_OPENROUTER_TIMEOUT_SECONDS}s",
+        flush=True,
+    )
     try:
-        with urlopen(req, timeout=45) as resp:
+        with urlopen(req, timeout=INFER_OPENROUTER_TIMEOUT_SECONDS) as resp:
             raw = json.loads(resp.read().decode("utf-8"))
+    except socket.timeout:
+        raise HTTPException(504, f"OpenRouter request timeout after {INFER_OPENROUTER_TIMEOUT_SECONDS}s")
     except HTTPError as e:
         body = ""
         try:
@@ -403,6 +419,7 @@ def infer_character_with_openrouter(brief_description: str, current_form: Dict[s
         raise HTTPException(502, f"OpenRouter HTTP {e.code}: {body[:800]}")
     except URLError as e:
         raise HTTPException(502, f"OpenRouter network error: {e}")
+    print("[infer] openrouter-response received", flush=True)
 
     try:
         content = raw["choices"][0]["message"]["content"]
@@ -767,10 +784,25 @@ def set_openrouter_api_key(body: OpenRouterKeyRequest) -> Dict[str, Any]:
 
 @app.post("/api/infer-character")
 def infer_character(body: InferCharacterRequest) -> Dict[str, Any]:
-    result = infer_character_with_openrouter(
-        brief_description=body.brief_description,
-        current_form=body.current_form,
-    )
+    started = datetime.now(timezone.utc)
+    print(f"[infer] start brief_len={len(body.brief_description)} key_configured={bool(get_openrouter_key())}", flush=True)
+    try:
+        future = INFER_EXECUTOR.submit(
+            infer_character_with_openrouter,
+            brief_description=body.brief_description,
+            current_form=body.current_form,
+        )
+        result = future.result(timeout=INFER_HARD_TIMEOUT_SECONDS)
+    except FuturesTimeout:
+        elapsed = (datetime.now(timezone.utc) - started).total_seconds()
+        print(f"[infer] failed elapsed={elapsed:.2f}s err=hard-timeout", flush=True)
+        raise HTTPException(504, f"OpenRouter hard timeout after {INFER_HARD_TIMEOUT_SECONDS}s")
+    except Exception as exc:
+        elapsed = (datetime.now(timezone.utc) - started).total_seconds()
+        print(f"[infer] failed elapsed={elapsed:.2f}s err={exc}", flush=True)
+        raise
+    elapsed = (datetime.now(timezone.utc) - started).total_seconds()
+    print(f"[infer] success elapsed={elapsed:.2f}s inferred={list((result.get('inferred_fields') or {}).keys())}", flush=True)
     return {"ok": True, **result}
 
 

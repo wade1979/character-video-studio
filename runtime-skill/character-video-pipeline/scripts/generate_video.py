@@ -34,7 +34,7 @@ from urllib.error import URLError, HTTPError
 # BACKEND CONFIGURATION — Replicate API
 #
 # Image model: google/nano-banana  (character reference sheet)
-# Video model: bytedance/seedance-1-pro-fast  (clip generation)
+# Video model: kwaivgi/kling-v2.6  (clip generation)
 #
 # Set REPLICATE_API_TOKEN env var. Swap models via env vars:
 #   REPLICATE_IMAGE_MODEL, REPLICATE_VIDEO_MODEL
